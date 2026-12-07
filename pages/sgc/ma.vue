@@ -349,6 +349,22 @@
                                             <span class="text-sm">{{ locus.dir_concordance != null ? (locus.dir_concordance * 100).toFixed(0) + '%' : '—' }}</span>
                                         </template>
                                     </Column>
+                                    <Column header="Forest">
+                                        <template #body="{ data: locus }">
+                                            <Button
+                                                v-if="canDownloadForest(userStore.user?.permissions, resultData[data.key]?.summary)"
+                                                label="TSV"
+                                                icon="pi pi-download"
+                                                severity="secondary"
+                                                outlined
+                                                size="small"
+                                                :loading="!!downloadingForest[`${data.key}:${forestVariant(locus)}`]"
+                                                :disabled="!!downloadingForest[`${data.key}:${forestVariant(locus)}`]"
+                                                :aria-label="`Download forest data for ${forestVariant(locus)}`"
+                                                @click="downloadForest(data, locus)"
+                                            />
+                                        </template>
+                                    </Column>
                                 </DataTable>
                             </div>
                             <div v-else-if="resultData[data.key]?.loading" class="text-gray-500 text-sm mt-3">
@@ -468,6 +484,7 @@
 import { useToast } from "primevue/usetoast";
 import { FilterMatchMode } from 'primevue/api';
 import { useUserStore } from "~/stores/UserStore";
+import { forestVariant, forestFilename, canDownloadForest } from "~/utils/sgcForest";
 
 definePageMeta({
     layout: 'sgc'
@@ -493,6 +510,8 @@ const expanded = ref([]);
 const loading = ref(false);
 const resultData = ref({});
 const downloading = ref({});
+// Busy flags for the per-locus forest-data downloads, keyed `${row.key}:${variant}`.
+const downloadingForest = ref({});
 
 // Filters
 const filters = ref({
@@ -608,6 +627,39 @@ async function downloadMeta(row) {
         });
     } finally {
         downloading.value[key] = false;
+    }
+}
+
+// Download the pooled + per-cohort forest rows for one lead locus as a TSV. The API
+// streams the file (no presigned URL), so fetch it as a blob and save it client-side.
+async function downloadForest(row, locus) {
+    const variant = forestVariant(locus);
+    const busyKey = `${row.key}:${variant}`;
+    downloadingForest.value[busyKey] = true;
+    try {
+        const resp = await sgcAxios.get('/api/sgc/forest', {
+            params: { variant, run_id: row.id, format: 'tsv' },
+            responseType: 'blob',
+        });
+        const url = URL.createObjectURL(resp.data);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = forestFilename(row.phenotype, locus);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        // Some Firefox/Safari versions cancel a download whose URL is revoked at once.
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (error) {
+        console.error(`Error downloading forest data for ${variant} in ${row.phenotype}/${row.ancestry} (run ${row.id}):`, error);
+        toast.add({
+            severity: 'error',
+            summary: 'Error',
+            detail: 'Failed to download forest data. Please try again.',
+            life: 5000
+        });
+    } finally {
+        downloadingForest.value[busyKey] = false;
     }
 }
 
