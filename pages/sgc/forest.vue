@@ -102,7 +102,7 @@
                             ref="plotRef"
                             :rows="plotRows.rows"
                             :domain="plotRows.domain"
-                            :title="marker ?? ''"
+                            :title="plotTitle(marker, rsid)"
                             @toggle="toggle"
                             @retry="retry"
                             @tsv="downloadTsv"
@@ -125,8 +125,8 @@ import {
     MAX_FOREST_RUNS, parseForestQuery, forestQuery, forestRunOptions, compareRuns, concurrencyLimit,
     createQueue, errorOutcome, variantErrorOf, reconcileMarkers,
 } from "~/utils/sgcForestPlot";
-import { buildPlotRows, cohortNames, expandableRunIds, firstRsid } from "~/utils/sgcForestRows";
-import { plotFilename } from "~/utils/sgcForestDraw";
+import { buildPlotRows, cohortNames, expandableRunIds, firstRsid, hiddenAfterTick } from "~/utils/sgcForestRows";
+import { plotFilename, plotTitle } from "~/utils/sgcForestDraw";
 import { forestFilename } from "~/utils/sgcForest";
 
 definePageMeta({
@@ -202,10 +202,7 @@ const allOpen = computed(() => expandable.value.length > 0 && expandable.value.e
 const cohortOptions = computed(() => cohortNames(cohorts.value));
 const shownCohorts = computed({
     get: () => cohortOptions.value.filter(name => !hidden.value.has(name)),
-    set: (ticked) => {
-        const kept = [...hidden.value].filter(name => !cohortOptions.value.includes(name));
-        hidden.value = new Set([...kept, ...cohortOptions.value.filter(name => !ticked.includes(name))]);
-    },
+    set: (ticked) => { hidden.value = hiddenAfterTick(hidden.value, cohortOptions.value, ticked); },
 });
 
 function formatDate(value) {
@@ -292,8 +289,10 @@ function loadOpenCohorts() {
 
 // Puts a run's cohort rows for the current marker in `cohorts`: from the cache, else from a
 // cohorts=true request on the cohort queue (2 at a time). Like a summary request, it is skipped
-// if the draw or the marker has moved on by its turn, and its answer dropped if they moved on
-// while it was out. Only ok answers are cached, so a failed load is asked again.
+// if the draw or the marker has moved on by its turn, and its answer is not shown if they moved
+// on while it was out. Only ok answers are cached, so a failed load is asked again; the key is
+// the request's own, so an ok answer is cached even when it arrives late, and a load whose key
+// was cached while it waited uses that answer without asking.
 function loadCohorts(runId) {
     const variant = marker.value;
     const state = cohorts.value[runId]?.state;
@@ -308,6 +307,10 @@ function loadCohorts(runId) {
     const current = () => gen === generation.value && variant === marker.value;
     cohortQueue(async () => {
         if (!current()) return;
+        if (cohortCache.has(key)) {
+            cohorts.value[runId] = cohortCache.get(key);
+            return;
+        }
         let outcome;
         try {
             const { data } = await sgcAxios.get('/api/sgc/forest', { params: { variant, run_id: runId, cohorts: true } });
@@ -315,8 +318,8 @@ function loadCohorts(runId) {
         } catch (error) {
             outcome = errorOutcome(error);
         }
-        if (!current()) return;
         if (outcome.state === 'ok') cohortCache.set(key, outcome);
+        if (!current()) return;
         cohorts.value[runId] = outcome;
     });
 }
@@ -368,9 +371,11 @@ function retry(runId) {
 }
 
 // Exports. With no marker yet, or no pooled mark (before the first answer, or only error
-// rows), there is no plot worth saving.
+// rows), there is no plot worth saving; while a row is still loading, it would be saved as
+// "loading…".
 const canExport = computed(() => Boolean(marker.value)
-    && plotRows.value.rows.some(row => row.level === 'ma' && row.mark?.kind === 'point'));
+    && plotRows.value.rows.some(row => row.level === 'ma' && row.mark?.kind === 'point')
+    && !plotRows.value.rows.some(row => row.loading));
 
 // Saves a blob through a temporary anchor, as the MA page's downloadForest does.
 function saveBlob(blob, filename) {
@@ -423,7 +428,9 @@ async function downloadPng() {
     }
 }
 
-// The TSV icon on an MA row: the MA page's forest TSV for this run, at the plot's marker.
+// The TSV icon on an MA row: the MA page's forest TSV for this run, at the plot's marker. Like
+// a cohort load it reads every cohort file, so it waits its turn on the cohort queue, and it is
+// skipped if a navigation away has started by then.
 const tsvBusy = new Set();
 async function downloadTsv(runId) {
     const variant = marker.value;
@@ -431,7 +438,12 @@ async function downloadTsv(runId) {
     const run = runs.value.find(r => r.id === runId);
     tsvBusy.add(runId);
     try {
-        const { data } = await sgcAxios.get('/api/sgc/forest', { params: { variant, run_id: runId, format: 'tsv' }, responseType: 'blob' });
+        const data = await cohortQueue(async () => {
+            if (leaving) return null;
+            const response = await sgcAxios.get('/api/sgc/forest', { params: { variant, run_id: runId, format: 'tsv' }, responseType: 'blob' });
+            return response.data;
+        });
+        if (!data) return;
         // (Not named `ref`: a local of that name stops Nuxt auto-importing Vue's ref in this file.)
         const [chromosome, position, refAllele, altAllele] = variant.split(':');
         saveBlob(data, forestFilename(run.phenotype, { chromosome, position, ref: refAllele, alt: altAllele }));
@@ -467,7 +479,8 @@ onMounted(async () => {
     if (leaving) return;
     const link = parseForestQuery(route.query);
     truncated.value = link.truncated;
-    variantText.value = link.variant;
+    // A link without a variant leaves alone what was typed while the picker loaded.
+    if (link.variant) variantText.value = link.variant;
     selection.value = options.value.filter(run => link.runIds.includes(run.id));
     if (link.variant && link.runIds.length) {
         draw({ variant: link.variant, runIds: link.runIds, open: link.open, chosen: null });

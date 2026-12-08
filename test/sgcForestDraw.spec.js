@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { OR_CLAMP, UNRESOLVED_NOTE, fmtNum, fmtFull, fmtOrCi, orDomain, orTicks, tickLabel, markFor, squareSide,
-    tooltipLines, plotFilename } from '../utils/sgcForestDraw.js';
+    tooltipLines, plotFilename, plotTitle } from '../utils/sgcForestDraw.js';
 
 const pooled = { or: 1.932278738558605, or_ci_low: 1.887731795190467, or_ci_high: 1.9778769065596598, se: 0.0119, beta: 0.6587,
     orientation: 'as_reported', pvalue_str: '4.63e-667', freq: 0.0808, i2: 93.5, het_p: 2.114e-40, direction: '++++++++++++++++',
@@ -29,6 +29,15 @@ describe('formatting', () => {
         expect(tickLabel(16)).toBe('16');
     });
     it('plotFilename', () => expect(plotFilename('6:31274954:T:A', 'svg')).toBe('forest_6_31274954_T_A.svg'));
+    it('plotTitle names the effect allele, and the rsID when one is known', () => {
+        expect(plotTitle('6:31274954:T:A', 'rs12199223')).toBe('6:31274954:T:A · effect allele A · rs12199223');
+        expect(plotTitle('6:31274954:T:A', null)).toBe('6:31274954:T:A · effect allele A');
+        expect(plotTitle('2:2000:C:T', '')).toBe('2:2000:C:T · effect allele T');
+    });
+    it('plotTitle is empty with no marker', () => {
+        expect(plotTitle(null, null)).toBe('');
+        expect(plotTitle(null, 'rs12199223')).toBe('');
+    });
 });
 
 describe('orDomain / orTicks', () => {

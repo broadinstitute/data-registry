@@ -49,8 +49,9 @@ const RETRY_W = 44;
 const DIAMOND_H = 6;
 const HOLLOW_SIDE = 7;
 const EDGE_ARROW = 9;
+// Notes use #6b7280 (about 4.8:1 on white); #9ca3af is only for the label and stats of muted rows.
 const COLOR = {
-    text: '#1f2937', secondary: '#6b7280', muted: '#9ca3af', ma: '#4338ca', cohort: '#1f2937',
+    text: '#1f2937', secondary: '#6b7280', note: '#6b7280', muted: '#9ca3af', ma: '#4338ca', cohort: '#1f2937',
     link: '#4f46e5', warn: '#b45309', rule: '#e5e7eb',
 };
 // Arrowhead markers, one per mark colour; ids are unique to this instance.
@@ -91,6 +92,14 @@ function fitText(node, full, maxWidth) {
 
 const addText = (parent, x, text, fill) => parent.append('text').attr('x', x).attr('dy', '0.35em').attr('fill', fill).text(text);
 
+// A control's accessible name: its action and the row it acts on ("Show cohorts for <MA label>"),
+// so a plot of many MAs has no two alike. The row under an expanded MA has no label of its own,
+// so it is named after its MA.
+function controlName(action, row) {
+    const label = row.label || props.rows.find((r) => r.level === 'ma' && r.runId === row.runId)?.label;
+    return label ? `${action} for ${label}` : action;
+}
+
 // A clickable, focusable text control; it is left out of exports (class fp-control).
 function addControl(parent, x, text, event, runId, ariaLabel) {
     const fire = () => emit(event, runId);
@@ -128,16 +137,16 @@ function drawNote(parent, row, x, maxWidth) {
     if (row.tooltip.length) g.append('title').text(row.tooltip.join('\n'));
     const inPlace = row.retry && /\bretry$/.test(row.note);
     const text = inPlace ? row.note.slice(0, -'retry'.length) : row.note;
-    const t = addText(g, x, '', COLOR.muted);
+    const t = addText(g, x, '', COLOR.note);
     const drawn = fitText(t.node(), text, maxWidth - (row.retry ? RETRY_W : 0));
     g.insert('rect', 'text').attr('x', x - 3).attr('y', -9).attr('width', drawn + 6).attr('height', 18).attr('fill', '#ffffff');
-    if (row.retry) addControl(parent, x + drawn + (inPlace ? 0 : 8), 'retry', 'retry', row.runId, 'Retry').t.attr('text-decoration', 'underline');
+    if (row.retry) addControl(parent, x + drawn + (inPlace ? 0 : 8), 'retry', 'retry', row.runId, controlName('Retry', row)).t.attr('text-decoration', 'underline');
 }
 
 function drawLabel(g, row, isMa, ink) {
     const x = PAD + (isMa ? MA_INDENT : COHORT_INDENT);
     if (row.expandable) {
-        const c = addControl(g, PAD, row.expanded ? '▾' : '▸', 'toggle', row.runId, row.expanded ? 'Hide cohorts' : 'Show cohorts');
+        const c = addControl(g, PAD, row.expanded ? '▾' : '▸', 'toggle', row.runId, controlName(row.expanded ? 'Hide cohorts' : 'Show cohorts', row));
         c.g.attr('aria-expanded', String(row.expanded));
         c.t.attr('fill', COLOR.text);
     }
@@ -191,12 +200,12 @@ function drawStats(g, row, isMa, ink, statsX) {
     let end = statsX;
     if (row.stats) end += addText(g, statsX, row.stats, ink).node().getComputedTextLength();
     const extra = isMa ? row.count : row.mark.kind !== 'none' ? row.note : '';
-    const tone = isMa && !row.muted ? COLOR.secondary : COLOR.muted;
+    const tone = !isMa ? COLOR.note : row.muted ? COLOR.muted : COLOR.secondary;
     if (extra) {
         const x = Math.max(statsX + COUNT_X, end + GAP);
         end = x + addText(g, x, extra, tone).node().getComputedTextLength();
     }
-    if (row.tsv) addControl(g, end + GAP, 'TSV', 'tsv', row.runId, 'Download TSV').t.attr('text-decoration', 'underline');
+    if (row.tsv) addControl(g, end + GAP, 'TSV', 'tsv', row.runId, controlName('Download TSV', row)).t.attr('text-decoration', 'underline');
 }
 
 function drawRow(svg, row, i, lay, x) {

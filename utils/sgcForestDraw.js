@@ -129,6 +129,13 @@ export function tooltipLines(row, level) {
     return lines.filter((l) => l !== null);
 }
 
+// The plot's title, which the SVG/PNG export carries (the page header is not in it):
+// "6:31274954:T:A · effect allele A · rs12199223", the rsID only when one is known; '' with no marker.
+export function plotTitle(marker, rsid) {
+    if (!marker) return '';
+    return [marker, `effect allele ${marker.split(':')[3]}`, rsid].filter(Boolean).join(' · ');
+}
+
 // "6:31274954:T:A" -> "forest_6_31274954_T_A.svg"
 export function plotFilename(marker, ext) {
     return `forest_${marker.replace(/[^A-Za-z0-9]+/g, '_')}.${ext}`;

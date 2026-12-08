@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { cohortStatusLabel, cohortLabel, sortCohortRows, cohortNames, cohortCountText, firstRsid, expandableRunIds, buildPlotRows } from '../utils/sgcForestRows.js';
+import { cohortStatusLabel, cohortLabel, sortCohortRows, cohortNames, cohortCountText, firstRsid, expandableRunIds, buildPlotRows,
+    hiddenAfterTick } from '../utils/sgcForestRows.js';
 import { UNRESOLVED_NOTE } from '../utils/sgcForestDraw.js';
 
 const pooled = { or: 1.93, or_ci_low: 1.89, or_ci_high: 1.98, se: 0.0119, orientation: 'as_reported', pvalue_str: '4.63e-667',
@@ -42,6 +43,26 @@ describe('cohort helpers', () => {
     });
 });
 
+describe('hiddenAfterTick (Ruling 17)', () => {
+    const options = ['AGD', 'BBJ', 'UKB'];
+    it('a name hidden earlier that is not among the options now stays hidden', () => {
+        expect([...hiddenAfterTick(new Set(['HUNT']), options, options)]).toEqual(['HUNT']);
+        expect([...hiddenAfterTick(new Set(['HUNT', 'BBJ']), options, ['AGD', 'UKB'])].sort()).toEqual(['BBJ', 'HUNT']);
+    });
+    it('unticking an option hides it', () =>
+        expect([...hiddenAfterTick(new Set(), options, ['AGD', 'UKB'])]).toEqual(['BBJ']));
+    it('re-ticking an option un-hides it', () =>
+        expect([...hiddenAfterTick(new Set(['BBJ', 'HUNT']), options, options)]).toEqual(['HUNT']));
+    it('an empty tick list hides every option', () =>
+        expect([...hiddenAfterTick(new Set(['HUNT']), options, [])].sort()).toEqual(['AGD', 'BBJ', 'HUNT', 'UKB']));
+    it('returns a new Set and leaves the old one alone', () => {
+        const before = new Set(['HUNT']);
+        const after = hiddenAfterTick(before, options, ['AGD']);
+        expect(after).not.toBe(before);
+        expect([...before]).toEqual(['HUNT']);
+    });
+});
+
 describe('expandableRunIds', () => {
     it('runs with a drawn pooled row only, in run order', () => {
         const runs = ['ok1', 'loading', 'error', 'mismatched', 'nopooled', 'ok2'].map(id => run(id));
@@ -67,6 +88,13 @@ describe('buildPlotRows', () => {
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({ key: 'a', level: 'ma', mark: { kind: 'point' }, expandable: true, expanded: false, tsv: true });
         expect(rows[0].stats).toContain('p 4.63e-667');
+    });
+    it('the MA stats show I² when METAL gave it, and leave it out when it is null or not finite', () => {
+        expect(buildPlotRows(base).rows[0].stats).toBe('1.93 [1.89, 1.98]  p 4.63e-667  I² 93.5%');
+        for (const i2 of [null, undefined, NaN, Infinity]) {
+            const { rows } = buildPlotRows({ ...base, summaries: { a: okSummary({ ...pooled, i2 }) } });
+            expect(rows[0].stats).toBe('1.93 [1.89, 1.98]  p 4.63e-667');
+        }
     });
     it('one run failing does not stop the others', () => {
         const { rows } = buildPlotRows({ ...base, runs: [run('a'), run('b')],

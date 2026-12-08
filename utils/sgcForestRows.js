@@ -39,6 +39,15 @@ export function cohortNames(cohortOutcomes) {
     return [...new Set(names)].sort((a, b) => a.localeCompare(b));
 }
 
+// The hidden cohort names after the user ticks `ticked` in Cohorts shown, whose `options` are
+// the names loaded now (Ruling 17): a name hidden earlier that is not among `options` stays
+// hidden, and every option not ticked is hidden. Returns a new Set.
+export function hiddenAfterTick(hidden, options, ticked) {
+    const listed = new Set(options);
+    const shown = new Set(ticked);
+    return new Set([...[...hidden].filter(name => !listed.has(name)), ...options.filter(name => !shown.has(name))]);
+}
+
 // The variant's rsID for the page header: the first one in the loaded cohort rows, else null.
 export function firstRsid(cohortOutcomes) {
     return loadedRows(cohortOutcomes).find(r => r.rsid)?.rsid ?? null;
@@ -85,9 +94,11 @@ function maRow(item, domain) {
             loading: Boolean(status.loading), retry: Boolean(status.retry), muted: !status.loading });
     }
     const mark = markFor(pooled, domain);
+    // No I² part when METAL gave none.
+    const i2 = Number.isFinite(pooled.i2) ? `  I² ${fmtFull(pooled.i2)}%` : '';
     return plotRow({
         ...common, mark, note: mark.kind === 'none' ? mark.reason : '',
-        stats: `${fmtOrCi(pooled)}  p ${pooled.pvalue_str ?? 'NA'}  I² ${fmtFull(pooled.i2)}%`,
+        stats: `${fmtOrCi(pooled)}  p ${pooled.pvalue_str ?? 'NA'}${i2}`,
         count: cohortCountText(pooled, loaded, hiddenCount), tooltip: tooltipLines(pooled, 'ma'),
         muted: pooled.orientation === 'unresolved', expandable: true, tsv: true,
     });
