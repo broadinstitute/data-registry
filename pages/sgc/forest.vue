@@ -90,6 +90,8 @@
                         <div class="flex flex-wrap align-items-center gap-3 mb-3">
                             <Button :label="allOpen ? 'Collapse all' : 'Expand all'" :icon="allOpen ? 'pi pi-angle-double-up' : 'pi pi-angle-double-down'"
                                     :disabled="!expandable.length" outlined size="small" @click="expandOrCollapseAll" />
+                            <Button label="Download SVG" icon="pi pi-download" :disabled="!canExport" outlined size="small" @click="downloadSvg" />
+                            <Button label="Download PNG" icon="pi pi-image" :disabled="!canExport" outlined size="small" @click="downloadPng" />
                             <template v-if="cohortOptions.length">
                                 <label for="forest-cohorts" class="font-medium">Cohorts shown</label>
                                 <MultiSelect v-model="shownCohorts" inputId="forest-cohorts" :options="cohortOptions" filter class="w-20rem"
@@ -103,6 +105,7 @@
                             :title="marker ?? ''"
                             @toggle="toggle"
                             @retry="retry"
+                            @tsv="downloadTsv"
                         />
                     </template>
                 </div>
@@ -123,6 +126,8 @@ import {
     createQueue, errorOutcome, variantErrorOf, reconcileMarkers,
 } from "~/utils/sgcForestPlot";
 import { buildPlotRows, cohortNames, expandableRunIds, firstRsid } from "~/utils/sgcForestRows";
+import { plotFilename } from "~/utils/sgcForestDraw";
+import { forestFilename } from "~/utils/sgcForest";
 
 definePageMeta({
     layout: 'sgc'
@@ -359,6 +364,81 @@ function retry(runId) {
         requestSummary(runId);
     } else if (cohorts.value[runId]?.state === 'error' && expandable.value.includes(runId)) {
         loadCohorts(runId);
+    }
+}
+
+// Exports. With no marker yet, or no pooled mark (before the first answer, or only error
+// rows), there is no plot worth saving.
+const canExport = computed(() => Boolean(marker.value)
+    && plotRows.value.rows.some(row => row.level === 'ma' && row.mark?.kind === 'point'));
+
+// Saves a blob through a temporary anchor, as the MA page's downloadForest does.
+function saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // Some Firefox/Safari versions cancel a download whose URL is revoked at once.
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function downloadFailed(what, error) {
+    console.error(`Error downloading ${what}:`, error);
+    toast.add({ severity: 'error', summary: 'Error', detail: `Failed to download ${what}. Please try again.`, life: 5000 });
+}
+
+// The plot as the page shows it (expanded rows, hidden cohorts), without its controls.
+const plotSvgBlob = () => new Blob([plotRef.value.svgMarkup()], { type: 'image/svg+xml' });
+const downloadSvg = () => saveBlob(plotSvgBlob(), plotFilename(marker.value, 'svg'));
+
+// The same SVG drawn on a white canvas at twice its size.
+async function downloadPng() {
+    const filename = plotFilename(marker.value, 'png');
+    const url = URL.createObjectURL(plotSvgBlob());
+    try {
+        const image = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = url;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = 2 * image.naturalWidth;
+        canvas.height = 2 * image.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(2, 2);
+        ctx.drawImage(image, 0, 0);
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (!png) throw new Error('the canvas could not be saved as a PNG');
+        saveBlob(png, filename);
+    } catch (error) {
+        downloadFailed('plot image', error);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+// The TSV icon on an MA row: the MA page's forest TSV for this run, at the plot's marker.
+const tsvBusy = new Set();
+async function downloadTsv(runId) {
+    const variant = marker.value;
+    if (leaving || !variant || tsvBusy.has(runId)) return;
+    const run = runs.value.find(r => r.id === runId);
+    tsvBusy.add(runId);
+    try {
+        const { data } = await sgcAxios.get('/api/sgc/forest', { params: { variant, run_id: runId, format: 'tsv' }, responseType: 'blob' });
+        // (Not named `ref`: a local of that name stops Nuxt auto-importing Vue's ref in this file.)
+        const [chromosome, position, refAllele, altAllele] = variant.split(':');
+        saveBlob(data, forestFilename(run.phenotype, { chromosome, position, ref: refAllele, alt: altAllele }));
+    } catch (error) {
+        downloadFailed('forest data', error);
+    } finally {
+        tsvBusy.delete(runId);
     }
 }
 
