@@ -122,13 +122,16 @@ function addDefs(svg, w, h) {
 }
 
 // A grey note (why there is no mark, or a placeholder's status), with a retry link if asked.
+// A note that already ends in "retry" gets that word drawn as the link, in place.
 function drawNote(parent, row, x, maxWidth) {
     const g = parent.append('g').attr('class', 'fp-note');
     if (row.tooltip.length) g.append('title').text(row.tooltip.join('\n'));
+    const inPlace = row.retry && /\bretry$/.test(row.note);
+    const text = inPlace ? row.note.slice(0, -'retry'.length) : row.note;
     const t = addText(g, x, '', COLOR.muted);
-    const drawn = fitText(t.node(), row.note, maxWidth - (row.retry ? RETRY_W : 0));
+    const drawn = fitText(t.node(), text, maxWidth - (row.retry ? RETRY_W : 0));
     g.insert('rect', 'text').attr('x', x - 3).attr('y', -9).attr('width', drawn + 6).attr('height', 18).attr('fill', '#ffffff');
-    if (row.retry) addControl(parent, x + drawn + 8, 'retry', 'retry', row.runId, 'Retry').t.attr('text-decoration', 'underline');
+    if (row.retry) addControl(parent, x + drawn + (inPlace ? 0 : 8), 'retry', 'retry', row.runId, 'Retry').t.attr('text-decoration', 'underline');
 }
 
 function drawLabel(g, row, isMa, ink) {
@@ -257,7 +260,8 @@ function draw() {
     const svg = select(svgEl.value);
     svg.selectAll('*').remove();
     svg.attr('class', 'fp-svg').attr('width', svgW).attr('height', svgH).attr('viewBox', `0 0 ${svgW} ${svgH}`)
-        .attr('role', 'img').attr('aria-label', props.title).attr('font-family', FONT).attr('font-size', 12)
+        // 'group', not 'img': an img's children are presentational, which would hide the controls.
+        .attr('role', 'group').attr('aria-label', props.title).attr('font-family', FONT).attr('font-size', 12)
         .style('display', 'block').style('max-width', '100%').style('height', 'auto')
         .style('min-width', `${Math.round(svgW * MIN_SCALE)}px`);
     addDefs(svg, svgW, svgH);
@@ -268,12 +272,13 @@ function draw() {
 }
 
 // The plot as a standalone SVG document: the live drawing at its own size, minus its controls
-// and the on-page sizing style.
+// and the on-page sizing style. With no controls left it is a plain image (role="img").
 function svgMarkup() {
     if (!svgEl.value) return '';
     const clone = svgEl.value.cloneNode(true);
     clone.querySelectorAll('.fp-control').forEach((n) => n.remove());
     clone.removeAttribute('style');
+    clone.setAttribute('role', 'img');
     clone.setAttributeNS(XMLNS_NS, 'xmlns', SVG_NS);
     return new XMLSerializer().serializeToString(clone);
 }
