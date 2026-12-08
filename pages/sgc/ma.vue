@@ -304,6 +304,7 @@
                                     class="p-datatable-sm"
                                     responsiveLayout="scroll"
                                     stripedRows
+                                    :tableStyle="{ width: 'auto' }"
                                     :paginator="resultData[data.key].topLoci.length > 20"
                                     :rows="20"
                                     sortField="pvalue"
@@ -351,7 +352,7 @@
                                     </Column>
                                     <Column header="Forest">
                                         <template #body="{ data: locus }">
-                                            <div class="flex gap-2">
+                                            <div class="flex flex-column gap-1 align-items-start">
                                                 <Button
                                                     v-if="canDownloadForest(userStore.user?.permissions, resultData[data.key]?.summary)"
                                                     label="TSV"
