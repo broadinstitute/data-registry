@@ -192,11 +192,15 @@ const rsid = computed(() => firstRsid(cohorts.value));
 const expandable = computed(() => expandableRunIds({ runs: runs.value, summaries: summaries.value, mismatched: mismatched.value }));
 const allOpen = computed(() => expandable.value.length > 0 && expandable.value.every(id => open.value.has(id)));
 // Cohorts shown: every cohort in the loaded answers, ticked unless hidden. Newly loaded
-// cohorts are shown; `hidden` outlives redraws but is not in the URL.
+// cohorts are shown; `hidden` outlives redraws but is not in the URL. Ticking only changes the
+// names listed now: a cohort hidden earlier that is not loaded at the moment stays hidden.
 const cohortOptions = computed(() => cohortNames(cohorts.value));
 const shownCohorts = computed({
     get: () => cohortOptions.value.filter(name => !hidden.value.has(name)),
-    set: (ticked) => { hidden.value = new Set(cohortOptions.value.filter(name => !ticked.includes(name))); },
+    set: (ticked) => {
+        const kept = [...hidden.value].filter(name => !cohortOptions.value.includes(name));
+        hidden.value = new Set([...kept, ...cohortOptions.value.filter(name => !ticked.includes(name))]);
+    },
 });
 
 function formatDate(value) {
