@@ -86,14 +86,25 @@
                             <Button v-for="choice in choices" :key="choice" :label="choice" outlined size="small" @click="pick(choice)" />
                         </div>
                     </div>
-                    <SGCForestPlot
-                        v-else
-                        ref="plotRef"
-                        :rows="plotRows.rows"
-                        :domain="plotRows.domain"
-                        :title="marker ?? ''"
-                        @retry="retry"
-                    />
+                    <template v-else>
+                        <div class="flex flex-wrap align-items-center gap-3 mb-3">
+                            <Button :label="allOpen ? 'Collapse all' : 'Expand all'" :icon="allOpen ? 'pi pi-angle-double-up' : 'pi pi-angle-double-down'"
+                                    :disabled="!expandable.length" outlined size="small" @click="expandOrCollapseAll" />
+                            <template v-if="cohortOptions.length">
+                                <label for="forest-cohorts" class="font-medium">Cohorts shown</label>
+                                <MultiSelect v-model="shownCohorts" inputId="forest-cohorts" :options="cohortOptions" filter class="w-20rem"
+                                             :maxSelectedLabels="1" :selectedItemsLabel="`{0} of ${cohortOptions.length}`" placeholder="None" />
+                            </template>
+                        </div>
+                        <SGCForestPlot
+                            ref="plotRef"
+                            :rows="plotRows.rows"
+                            :domain="plotRows.domain"
+                            :title="marker ?? ''"
+                            @toggle="toggle"
+                            @retry="retry"
+                        />
+                    </template>
                 </div>
             </template>
         </div>
@@ -111,7 +122,7 @@ import {
     MAX_FOREST_RUNS, parseForestQuery, forestQuery, forestRunOptions, compareRuns, concurrencyLimit,
     createQueue, errorOutcome, variantErrorOf, reconcileMarkers,
 } from "~/utils/sgcForestPlot";
-import { buildPlotRows } from "~/utils/sgcForestRows";
+import { buildPlotRows, cohortNames, expandableRunIds, firstRsid } from "~/utils/sgcForestRows";
 
 definePageMeta({
     layout: 'sgc'
@@ -130,8 +141,9 @@ const canView = computed(() => userStore.canRunSgcMa());
 // The API host is small and shared, so the page keeps at most this many /api/sgc/forest
 // requests in flight: summaries (cohorts=false) and cohort loads (cohorts=true).
 const summaryQueue = createQueue(concurrencyLimit(config.public.sgcForestSummaryConcurrency, 4));
-// eslint-disable-next-line no-unused-vars -- cohort loads (expanding an MA) go through it
 const cohortQueue = createQueue(concurrencyLimit(config.public.sgcForestCohortConcurrency, 2));
+// Loaded cohort answers, kept for the page's life (across redraws): `${marker}|${runId}` -> outcome.
+const cohortCache = new Map();
 
 // Inputs: the MA picker and the variant box. Changing them does not redraw until Plot.
 const options = ref([]);
@@ -175,10 +187,17 @@ const plotRows = computed(() => buildPlotRows({
     runs: runs.value, summaries: summaries.value, cohorts: cohorts.value,
     open: open.value, hidden: hidden.value, mismatched: mismatched.value,
 }));
-// The variant's rsID, from the first loaded cohort row that has one.
-const rsid = computed(() => Object.values(cohorts.value)
-    .flatMap(o => (o.state === 'ok' ? o.data.groups?.[0]?.cohorts ?? [] : []))
-    .find(row => row.rsid)?.rsid ?? null);
+const rsid = computed(() => firstRsid(cohorts.value));
+// The runs that can expand to their cohorts; the button reads Collapse all once they all are.
+const expandable = computed(() => expandableRunIds({ runs: runs.value, summaries: summaries.value, mismatched: mismatched.value }));
+const allOpen = computed(() => expandable.value.length > 0 && expandable.value.every(id => open.value.has(id)));
+// Cohorts shown: every cohort in the loaded answers, ticked unless hidden. Newly loaded
+// cohorts are shown; `hidden` outlives redraws but is not in the URL.
+const cohortOptions = computed(() => cohortNames(cohorts.value));
+const shownCohorts = computed({
+    get: () => cohortOptions.value.filter(name => !hidden.value.has(name)),
+    set: (ticked) => { hidden.value = new Set(cohortOptions.value.filter(name => !ticked.includes(name))); },
+});
 
 function formatDate(value) {
     if (!value) return '—';
@@ -192,6 +211,7 @@ function runFor(id) {
 }
 
 function writeUrl() {
+    if (leaving) return;
     const query = forestQuery({ variant: typed.value, runIds: runs.value.map(r => r.id), open: [...open.value] });
     router.replace({ path: '/sgc/forest', query });
 }
@@ -241,6 +261,8 @@ function requestSummary(runId) {
 function settle() {
     variantError.value = variantErrorOf(summaries.value);
     const found = reconcileMarkers(summaries.value, chosen.value, typed.value);
+    // Cohort rows are for one marker: if a later answer moves it, those loaded go.
+    if (found.marker !== marker.value) cohorts.value = {};
     marker.value = found.marker;
     choices.value = found.choices;
     mismatched.value = found.mismatched;
@@ -250,6 +272,63 @@ function settle() {
         typed.value = found.marker;
         writeUrl();
     }
+    loadOpenCohorts();
+}
+
+// Expanded runs that can show cohorts but have none yet load them: a link's `open` once the
+// marker settles, and an expanded run whose summary lands later.
+function loadOpenCohorts() {
+    expandable.value.filter(id => open.value.has(id) && !cohorts.value[id]).forEach(id => loadCohorts(id));
+}
+
+// Puts a run's cohort rows for the current marker in `cohorts`: from the cache, else from a
+// cohorts=true request on the cohort queue (2 at a time). Like a summary request, it is skipped
+// if the draw or the marker has moved on by its turn, and its answer dropped if they moved on
+// while it was out. Only ok answers are cached, so a failed load is asked again.
+function loadCohorts(runId) {
+    const variant = marker.value;
+    const state = cohorts.value[runId]?.state;
+    if (!variant || state === 'ok' || state === 'loading') return;
+    const key = `${variant}|${runId}`;
+    if (cohortCache.has(key)) {
+        cohorts.value[runId] = cohortCache.get(key);
+        return;
+    }
+    cohorts.value[runId] = { state: 'loading' };
+    const gen = generation.value;
+    const current = () => gen === generation.value && variant === marker.value;
+    cohortQueue(async () => {
+        if (!current()) return;
+        let outcome;
+        try {
+            const { data } = await sgcAxios.get('/api/sgc/forest', { params: { variant, run_id: runId, cohorts: true } });
+            outcome = { state: 'ok', data };
+        } catch (error) {
+            outcome = errorOutcome(error);
+        }
+        if (!current()) return;
+        if (outcome.state === 'ok') cohortCache.set(key, outcome);
+        cohorts.value[runId] = outcome;
+    });
+}
+
+// ▸/▾ on an MA row, and Expand all / Collapse all. Both write `open` to the URL; expanding
+// loads cohorts. Nothing happens once a navigation away has started.
+function toggle(runId) {
+    if (leaving) return;
+    const next = new Set(open.value);
+    if (!next.delete(runId)) next.add(runId);
+    open.value = next;
+    writeUrl();
+    if (next.has(runId) && expandable.value.includes(runId)) loadCohorts(runId);
+}
+
+function expandOrCollapseAll() {
+    if (leaving) return;
+    const expand = !allOpen.value;
+    open.value = expand ? new Set([...open.value, ...expandable.value]) : new Set();
+    writeUrl();
+    if (expand) expandable.value.forEach(id => loadCohorts(id));
 }
 
 // Plot and the marker buttons act on this page, so a navigation away that never completed
@@ -267,11 +346,16 @@ function pick(choice) {
     draw({ variant: choice, runIds: runs.value.map(r => r.id), open: [...open.value], chosen: choice });
 }
 
-// The retry link on an MA row whose summary failed asks again, within the same draw.
+// The retry link asks again within the same draw: on an MA row whose summary failed, for the
+// summary; on the row under an expanded MA whose cohorts failed, for its cohorts.
 function retry(runId) {
-    if (summaries.value[runId]?.state !== 'error') return;
-    summaries.value[runId] = { state: 'loading' };
-    requestSummary(runId);
+    if (leaving) return;
+    if (summaries.value[runId]?.state === 'error') {
+        summaries.value[runId] = { state: 'loading' };
+        requestSummary(runId);
+    } else if (cohorts.value[runId]?.state === 'error' && expandable.value.includes(runId)) {
+        loadCohorts(runId);
+    }
 }
 
 async function loadOptions() {

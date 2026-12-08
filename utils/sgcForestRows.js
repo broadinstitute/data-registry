@@ -29,12 +29,19 @@ export function sortCohortRows(rows) {
         || nameOf(a).localeCompare(nameOf(b)));
 }
 
+// Every cohort row of the loaded (ok) cohort answers, run by run.
+const loadedRows = (cohortOutcomes) => Object.values(cohortOutcomes)
+    .flatMap(o => (o.state === 'ok' ? o.data.groups?.[0]?.cohorts ?? [] : []));
+
 // The sorted, unique cohort names across every loaded cohort answer (the hide-cohort choices).
 export function cohortNames(cohortOutcomes) {
-    const names = Object.values(cohortOutcomes)
-        .filter(o => o.state === 'ok')
-        .flatMap(o => (o.data.groups?.[0]?.cohorts ?? []).map(nameOf));
+    const names = loadedRows(cohortOutcomes).map(nameOf);
     return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
+
+// The variant's rsID for the page header: the first one in the loaded cohort rows, else null.
+export function firstRsid(cohortOutcomes) {
+    return loadedRows(cohortOutcomes).find(r => r.rsid)?.rsid ?? null;
 }
 
 // "3 cohorts" until the MA's cohort rows are loaded, then "found 2 of 3", plus " · 2 hidden".
@@ -54,6 +61,13 @@ function maStatus(summary, isMismatched) {
     if (isMismatched && marker) return { note: `has this variant as ${marker}; not drawn` };
     if (isMismatched || !pooled) return { note: NOT_AVAILABLE };
     return { pooled };
+}
+
+// The runs whose MA row draws a pooled row, so it can expand to its cohorts (what Expand all
+// opens): an ok summary, not answered with another marker. In `runs` order.
+export function expandableRunIds({ runs, summaries, mismatched }) {
+    const wrong = new Set(mismatched);
+    return runs.filter(run => maStatus(summaries[run.id], wrong.has(run.id)).pooled).map(run => run.id);
 }
 
 // A PlotRow with every field present; `fields` supplies the ones that differ from "empty".

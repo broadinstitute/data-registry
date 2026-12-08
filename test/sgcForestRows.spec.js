@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cohortStatusLabel, cohortLabel, sortCohortRows, cohortNames, cohortCountText, buildPlotRows } from '../utils/sgcForestRows.js';
+import { cohortStatusLabel, cohortLabel, sortCohortRows, cohortNames, cohortCountText, firstRsid, expandableRunIds, buildPlotRows } from '../utils/sgcForestRows.js';
 import { UNRESOLVED_NOTE } from '../utils/sgcForestDraw.js';
 
 const pooled = { or: 1.93, or_ci_low: 1.89, or_ci_high: 1.98, se: 0.0119, orientation: 'as_reported', pvalue_str: '4.63e-667',
@@ -26,11 +26,38 @@ describe('cohort helpers', () => {
         expect(sortCohortRows([cohortsA[2], cohortsA[3], cohortsA[1], cohortsA[0]]).map(r => r.cohort)).toEqual(['AGD', 'BBJ', 'FIN', 'UKB']));
     it('names across loaded MAs, sorted and unique', () =>
         expect(cohortNames({ a: okCohorts(), b: okCohorts([c('g1', 'AGD')]), c: { state: 'loading' } })).toEqual(['AGD', 'BBJ', 'FIN', 'UKB']));
+    it('rsID: the first one across the loaded cohort rows, else null', () => {
+        expect(firstRsid({})).toBeNull();
+        expect(firstRsid({ a: { state: 'loading' }, b: { state: 'error', text: 'x' } })).toBeNull();
+        expect(firstRsid({ a: okCohorts([c('f1', 'AGD', { rsid: null })]) })).toBeNull();
+        expect(firstRsid({ a: { state: 'ok', data: { variant: { marker: null }, markers: ['6:1:T:A'], groups: [] } } })).toBeNull();
+        expect(firstRsid({ a: { state: 'loading' }, b: okCohorts([c('f1', 'AGD', { rsid: null }), c('f2', 'BBJ', { rsid: 'rs12' })]),
+            c: okCohorts([c('g1', 'UKB', { rsid: 'rs99' })]) })).toBe('rs12');
+    });
     it('count text', () => {
         expect(cohortCountText(pooled, null, 0)).toBe('3 cohorts');
         expect(cohortCountText({ ...pooled, n_cohorts: 1 }, null, 0)).toBe('1 cohort');
         expect(cohortCountText(pooled, cohortsA, 0)).toBe('found 2 of 3');
         expect(cohortCountText(pooled, cohortsA, 2)).toBe('found 2 of 3 · 2 hidden');
+    });
+});
+
+describe('expandableRunIds', () => {
+    it('runs with a drawn pooled row only, in run order', () => {
+        const runs = ['ok1', 'loading', 'error', 'mismatched', 'nopooled', 'ok2'].map(id => run(id));
+        const summaries = {
+            ok1: okSummary(), loading: { state: 'loading' }, mismatched: okSummary(), ok2: okSummary(),
+            error: { state: 'error', status: 503, detail: 'x', text: "Couldn't read this run; retry", retry: true },
+            nopooled: { state: 'ok', data: { variant: { marker: null }, markers: ['6:1:T:A'], groups: [] } },
+        };
+        expect(expandableRunIds({ runs, summaries, mismatched: ['mismatched'] })).toEqual(['ok1', 'ok2']);
+        expect(expandableRunIds({ runs: [run('x')], summaries: {}, mismatched: [] })).toEqual([]);
+    });
+    it('agrees with the rows buildPlotRows marks expandable', () => {
+        const runs = [run('a'), run('b'), run('c')];
+        const summaries = { a: okSummary(), b: okSummary(), c: { state: 'loading' } };
+        const { rows } = buildPlotRows({ ...base, runs, summaries, mismatched: ['b'] });
+        expect(expandableRunIds({ runs, summaries, mismatched: ['b'] })).toEqual(rows.filter(r => r.expandable).map(r => r.runId));
     });
 });
 
