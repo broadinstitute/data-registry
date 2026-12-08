@@ -9,7 +9,7 @@
 // buildPlotRows (utils/sgcForestRows.js) and acts on the toggle / retry / tsv events.
 // Everything is styled with attributes and an inlined <style>, so svgMarkup() exports
 // exactly what the page shows.
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, watch, onMounted, onBeforeUnmount, useId } from 'vue';
 import { select, scaleLog } from 'd3';
 import { orTicks, tickLabel } from '~/utils/sgcForestDraw';
 
@@ -55,7 +55,7 @@ const COLOR = {
     link: '#4f46e5', warn: '#b45309', rule: '#e5e7eb',
 };
 // Arrowhead markers, one per mark colour; ids are unique to this instance.
-const uid = `fp${Math.random().toString(36).slice(2, 8)}`;
+const uid = `fp-${useId()}`;
 const ARROWS = { ma: COLOR.ma, cohort: COLOR.cohort, muted: COLOR.muted };
 
 const wrap = ref(null);
