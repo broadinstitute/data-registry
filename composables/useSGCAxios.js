@@ -22,7 +22,7 @@ export default function (config, fulfilled = undefined, rejected = undefined) {
   // rejected — clear it and send the user to login instead of surfacing a
   // raw error toast. Permission errors are 403 and pass through untouched.
   sgcAxios.interceptors.response.use(undefined, error => {
-    const target = sessionExpiryRedirect(error, "/sgc/login", window.location.pathname);
+    const target = sessionExpiryRedirect(error, "/sgc/login", window.location.pathname + window.location.search);
     if (target) {
       localStorage.removeItem("sgcAuthToken");
       window.location.assign(target);

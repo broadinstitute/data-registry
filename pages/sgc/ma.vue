@@ -304,6 +304,7 @@
                                     class="p-datatable-sm"
                                     responsiveLayout="scroll"
                                     stripedRows
+                                    :tableStyle="{ width: 'auto' }"
                                     :paginator="resultData[data.key].topLoci.length > 20"
                                     :rows="20"
                                     sortField="pvalue"
@@ -351,18 +352,30 @@
                                     </Column>
                                     <Column header="Forest">
                                         <template #body="{ data: locus }">
-                                            <Button
-                                                v-if="canDownloadForest(userStore.user?.permissions, resultData[data.key]?.summary)"
-                                                label="TSV"
-                                                icon="pi pi-download"
-                                                severity="secondary"
-                                                outlined
-                                                size="small"
-                                                :loading="!!downloadingForest[`${data.key}:${forestVariant(locus)}`]"
-                                                :disabled="!!downloadingForest[`${data.key}:${forestVariant(locus)}`]"
-                                                :aria-label="`Download forest data for ${forestVariant(locus)}`"
-                                                @click="downloadForest(data, locus)"
-                                            />
+                                            <div class="flex flex-column gap-1 align-items-start">
+                                                <Button
+                                                    v-if="canDownloadForest(userStore.user?.permissions, resultData[data.key]?.summary)"
+                                                    label="TSV"
+                                                    icon="pi pi-download"
+                                                    severity="secondary"
+                                                    outlined
+                                                    size="small"
+                                                    :loading="!!downloadingForest[`${data.key}:${forestVariant(locus)}`]"
+                                                    :disabled="!!downloadingForest[`${data.key}:${forestVariant(locus)}`]"
+                                                    :aria-label="`Download forest data for ${forestVariant(locus)}`"
+                                                    @click="downloadForest(data, locus)"
+                                                />
+                                                <Button
+                                                    v-if="canDownloadForest(userStore.user?.permissions, resultData[data.key]?.summary)"
+                                                    label="Plot"
+                                                    icon="pi pi-chart-bar"
+                                                    severity="secondary"
+                                                    outlined
+                                                    size="small"
+                                                    :aria-label="`Plot ${forestVariant(locus)}`"
+                                                    @click="navigateTo(forestPlotRoute(data.id, locus))"
+                                                />
+                                            </div>
                                         </template>
                                     </Column>
                                 </DataTable>
@@ -485,6 +498,7 @@ import { useToast } from "primevue/usetoast";
 import { FilterMatchMode } from 'primevue/api';
 import { useUserStore } from "~/stores/UserStore";
 import { forestVariant, forestFilename, canDownloadForest } from "~/utils/sgcForest";
+import { forestPlotRoute } from "~/utils/sgcForestPlot";
 
 definePageMeta({
     layout: 'sgc'

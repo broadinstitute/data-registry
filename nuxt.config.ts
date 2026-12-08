@@ -44,7 +44,12 @@ export default defineNuxtConfig({
           sgcUserGroup: "sgc",
           pegUserGroup: "peg",
           calrUserGroup: "calr",
-          hcmUserGroup: "hcm"
+          hcmUserGroup: "hcm",
+          // SGC forest plot page (/sgc/forest): the most /api/sgc/forest requests it keeps in
+          // flight at once, for MA summaries and for cohort loads. Read at `nuxt generate`
+          // time from NUXT_PUBLIC_SGC_FOREST_SUMMARY_CONCURRENCY / _COHORT_CONCURRENCY.
+          sgcForestSummaryConcurrency: 4,
+          sgcForestCohortConcurrency: 2
       },
   },
 
