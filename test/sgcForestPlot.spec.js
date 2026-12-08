@@ -134,4 +134,13 @@ describe('reconcileMarkers', () => {
         expect(reconcileMarkers({ a: ok('6:1:T:A'), b: ok('6:1:A:T') }, '6:1:T:A')).toEqual({ marker: '6:1:T:A', choices: [], mismatched: ['b'] }));
     it('has no marker until something answers', () =>
         expect(reconcileMarkers({ a: { state: 'loading' } })).toEqual({ marker: null, choices: [], mismatched: [] }));
+    it('keeps a preferred marker (a linked pick) when it is among the choices', () =>
+        expect(reconcileMarkers({ a: ok('6:1:A:T'), b: ok('6:1:T:A') }, null, '6:1:A:T'))
+            .toEqual({ marker: '6:1:A:T', choices: [], mismatched: ['b'] }));
+    it('still asks when the preferred marker is not among the choices', () =>
+        expect(reconcileMarkers({ a: ok('6:1:A:T'), b: ok('6:1:T:A') }, null, '6:1:A:G'))
+            .toEqual({ marker: null, choices: ['6:1:A:T', '6:1:T:A'], mismatched: [] }));
+    it('ignores the preferred marker once one is chosen', () =>
+        expect(reconcileMarkers({ a: ok('6:1:A:T'), b: ok('6:1:T:A') }, '6:1:T:A', '6:1:A:T'))
+            .toEqual({ marker: '6:1:T:A', choices: [], mismatched: ['a'] }));
 });

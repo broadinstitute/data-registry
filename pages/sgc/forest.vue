@@ -102,6 +102,8 @@
 </template>
 
 <script setup>
+import { onBeforeUnmount } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
 import { useToast } from "primevue/usetoast";
 import { FilterMatchMode } from 'primevue/api';
 import { useUserStore } from "~/stores/UserStore";
@@ -154,6 +156,18 @@ const mismatched = ref([]);
 const variantError = ref(null);
 const plotRef = ref(null);
 
+// The page stops once a navigation away starts: queued requests are skipped and late answers
+// dropped (the generation bump), and nothing writes the URL. The next page's auth check and
+// code load run before this page unmounts, and a router.replace in that window would cancel
+// the user's navigation; after it, the replace would land on the next page's URL.
+let leaving = false;
+function stop() {
+    leaving = true;
+    generation.value += 1;
+}
+onBeforeRouteLeave(stop);
+onBeforeUnmount(stop);
+
 const tooMany = computed(() => selection.value.length > MAX_FOREST_RUNS);
 const canPlot = computed(() => variantText.value.trim() !== '' && selection.value.length > 0 && !tooMany.value);
 const optionById = computed(() => new Map(options.value.map(run => [run.id, run])));
@@ -178,7 +192,8 @@ function runFor(id) {
 }
 
 function writeUrl() {
-    router.replace({ query: forestQuery({ variant: typed.value, runIds: runs.value.map(r => r.id), open: [...open.value] }) });
+    const query = forestQuery({ variant: typed.value, runIds: runs.value.map(r => r.id), open: [...open.value] });
+    router.replace({ path: '/sgc/forest', query });
 }
 
 // Starts a plot of `runIds` at `variant`: every run's summary is requested afresh and its
@@ -220,11 +235,12 @@ function requestSummary(runId) {
 }
 
 // After each answer: the variant error for the box, and which marker the plot draws (or
-// the markers to choose from). Once every run has answered, a typed position or differently
+// the markers to choose from; a full marker that is among them, as from a link to a picked
+// marker, is kept as if picked). Once every run has answered, a typed position or differently
 // written variant is replaced by the full marker, in the URL and in the box.
 function settle() {
     variantError.value = variantErrorOf(summaries.value);
-    const found = reconcileMarkers(summaries.value, chosen.value);
+    const found = reconcileMarkers(summaries.value, chosen.value, typed.value);
     marker.value = found.marker;
     choices.value = found.choices;
     mismatched.value = found.mismatched;
@@ -236,13 +252,17 @@ function settle() {
     }
 }
 
+// Plot and the marker buttons act on this page, so a navigation away that never completed
+// is over.
 function plot() {
     if (!canPlot.value) return;
+    leaving = false;
     truncated.value = false;
     draw({ variant: variantText.value.trim(), runIds: selection.value.map(r => r.id), open: [...open.value], chosen: null });
 }
 
 function pick(choice) {
+    leaving = false;
     variantText.value = choice;
     draw({ variant: choice, runIds: runs.value.map(r => r.id), open: [...open.value], chosen: choice });
 }
@@ -276,6 +296,7 @@ async function loadOptions() {
 onMounted(async () => {
     if (!canView.value) return;
     await loadOptions();
+    if (leaving) return;
     const link = parseForestQuery(route.query);
     truncated.value = link.truncated;
     variantText.value = link.variant;

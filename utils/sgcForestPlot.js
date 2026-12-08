@@ -124,7 +124,9 @@ export function variantErrorOf(outcomes) {
 // Which marker (chrom:pos:ref:alt) the plot draws. Without `chosen`, the runs that have
 // answered must agree on one marker, else `choices` lists the candidates to pick from.
 // With `chosen`, that marker is used and `mismatched` lists the runs that answered with another.
-export function reconcileMarkers(outcomes, chosen = null) {
+// `preferred` (the variant the draw asked for) is taken as chosen when it is among the
+// choices, so a link to a picked marker reopens on the plot rather than asking again.
+export function reconcileMarkers(outcomes, chosen = null, preferred = null) {
     const answered = Object.entries(outcomes).filter(([, o]) => o.state === 'ok');
     if (chosen) {
         const mismatched = answered.filter(([, o]) => o.data?.variant?.marker !== chosen).map(([id]) => id);
@@ -142,7 +144,9 @@ export function reconcileMarkers(outcomes, chosen = null) {
         }
     }
     if (severalFromOneRun || candidates.size > 1) {
-        return { marker: null, choices: [...candidates].sort(), mismatched: [] };
+        const choices = [...candidates].sort();
+        if (preferred && choices.includes(preferred)) return reconcileMarkers(outcomes, preferred);
+        return { marker: null, choices, mismatched: [] };
     }
     return { marker: candidates.size ? [...candidates][0] : null, choices: [], mismatched: [] };
 }
