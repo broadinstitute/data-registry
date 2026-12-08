@@ -81,6 +81,7 @@ const menuItems = computed(() => {
   if (canReviewMa.value) {
     items.push({ label: 'Meta-analysis', to: '/sgc/ma', command: () => navigateTo('/sgc/ma') });
   }
+  if (userStore.canRunSgcMa()) items.push({ label: 'Forest plot', to: '/sgc/forest', command: () => navigateTo('/sgc/forest') });
 
   const moreItems = [];
   if (isReviewer.value) {

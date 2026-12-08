@@ -29,7 +29,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
         isLoggedIn = await userStore.isSGCUserLoggedIn();
 
         if (!isLoggedIn) {
-            return callWithNuxt(nuxtApp, navigateTo, [loginRedirectPath('/sgc/login', to.path, hadToken)]);
+            return callWithNuxt(nuxtApp, navigateTo, [loginRedirectPath('/sgc/login', to.fullPath, hadToken)]);
         }
         // User is authenticated for SGC, allow access
         return;

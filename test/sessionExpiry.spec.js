@@ -42,4 +42,10 @@ describe('loginRedirectPath', () => {
     expect(loginRedirectPath('/hcm/login', '', true))
       .toBe('/hcm/login?redirect=%2F&expired=1');
   });
+
+  it('keeps a query string, so a shared forest link survives login', () => {
+    const target = '/sgc/forest?variant=6:31274954:T:A&run=a&run=b&open=a';
+    const url = loginRedirectPath('/sgc/login', target, false);
+    expect(new URL(url, 'https://x').searchParams.get('redirect')).toBe(target);
+  });
 });
