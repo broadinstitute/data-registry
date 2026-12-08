@@ -75,7 +75,7 @@ function maRow(item, domain) {
         ...common, mark, note: mark.kind === 'none' ? mark.reason : '',
         stats: `${fmtOrCi(pooled)}  p ${pooled.pvalue_str ?? 'NA'}  I² ${fmtFull(pooled.i2)}%`,
         count: cohortCountText(pooled, loaded, hiddenCount), tooltip: tooltipLines(pooled, 'ma'),
-        expandable: true, tsv: true,
+        muted: pooled.orientation === 'unresolved', expandable: true, tsv: true,
     });
 }
 
@@ -89,7 +89,8 @@ function cohortRow(run, r, maxWeight, domain) {
     return plotRow({
         key: `${run.id}:${r.file_id}`, level: 'cohort', runId: run.id, label: cohortLabel(r), mark, note,
         stats: !found ? '' : r.weight_pct === null || r.weight_pct === undefined ? fmtOrCi(r) : `${fmtOrCi(r)}  ${fmtFull(r.weight_pct)}%`,
-        size: squareSide(found ? r.weight_pct : null, maxWeight), hollow: found && !r.in_meta, muted: !found,
+        size: squareSide(found ? r.weight_pct : null, maxWeight), hollow: found && !r.in_meta,
+        muted: !found || r.orientation === 'unresolved',
         warnings: r.warnings ?? [], tooltip: tooltipLines(r, 'cohort'),
     });
 }

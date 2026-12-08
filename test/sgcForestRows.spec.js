@@ -55,7 +55,7 @@ describe('buildPlotRows', () => {
     });
     it('an unresolved pooled row keeps METAL numbers as text but has no mark', () => {
         const { rows } = buildPlotRows({ ...base, summaries: { a: okSummary({ ...pooled, orientation: 'unresolved' }) } });
-        expect(rows[0]).toMatchObject({ mark: { kind: 'none' }, note: UNRESOLVED_NOTE });
+        expect(rows[0]).toMatchObject({ mark: { kind: 'none' }, note: UNRESOLVED_NOTE, muted: true });
         expect(rows[0].stats).toContain('1.93 [1.89, 1.98]');
     });
     it('a mismatched run is not drawn', () => {
@@ -74,7 +74,7 @@ describe('buildPlotRows', () => {
     });
     it('an unresolved cohort row is listed, not drawn', () => {
         const { rows } = buildPlotRows({ ...base, cohorts: { a: okCohorts([c('f1', 'AGD', { orientation: 'unresolved' })]) }, open: new Set(['a']) });
-        expect(rows[1]).toMatchObject({ mark: { kind: 'none' }, note: UNRESOLVED_NOTE });
+        expect(rows[1]).toMatchObject({ mark: { kind: 'none' }, note: UNRESOLVED_NOTE, muted: true });
         expect(rows[1].stats).toContain('1.80 [1.70, 1.90]');
     });
     it('hiding a cohort changes neither the diamond nor the stats', () => {
